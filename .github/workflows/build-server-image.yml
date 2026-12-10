@@ -1,0 +1,49 @@
+name: build-server-image
+
+# 在 GitHub Actions 云端构建 metadata_store_server 镜像，并打成 artifact 供下载。
+# 需在 GitHub 上的仓库中运行。
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "r1.2.0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      # GitHub 仓库改名/源迁移导致 WORKSPACE 里的部分钉死值失效，在 CI 内修正，
+      # 不改动仓库源码。runner 直连 GitHub，无需 gh-proxy。
+      - name: Patch WORKSPACE for upstream changes
+        run: |
+          # google/zetasql 已改名 googlesql：归档顶层目录和 sha256 都变了
+          sed -i 's#"zetasql-%s"#"googlesql-%s"#' WORKSPACE
+          sed -i 's#4ca4e45f457926484822701ec15ca4d0172b01d7ce43c0b34c6f3ab98c95b241#5227edc33776d9e9c6128cc4231d537b7d0106394c5639fd6ed3acf00be53983#' WORKSPACE
+          # zlib 1.2.11 官方路径已迁移到 fossils 目录
+          sed -i 's#https://zlib.net/zlib-1.2.11.tar.gz#https://zlib.net/fossils/zlib-1.2.11.tar.gz#' WORKSPACE
+          echo '--- 修正结果 ---'
+          grep -n 'googlesql-%s\|5227edc3\|fossils/zlib' WORKSPACE
+
+      - name: Build image
+        run: |
+          docker build \
+            -t ml_metadata_store_server:1.2.0 \
+            -f ml_metadata/tools/docker_server/Dockerfile .
+
+      - name: Save image to tarball
+        run: |
+          docker save ml_metadata_store_server:1.2.0 | gzip -1 > ml_metadata_store_server_1.2.0.tar.gz
+          ls -lh ml_metadata_store_server_1.2.0.tar.gz
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ml_metadata_store_server_1.2.0
+          path: ml_metadata_store_server_1.2.0.tar.gz
+          retention-days: 7
+          # 已经是 gzip，上传时不再二次压缩
+          compression-level: 0

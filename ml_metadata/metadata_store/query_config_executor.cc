@@ -430,9 +430,11 @@ absl::Status QueryConfigExecutor::ExecuteQuery(
 absl::Status QueryConfigExecutor::IsCompatible(int64 db_version,
                                                int64 lib_version,
                                                bool* is_compatible) {
-  // Currently, we don't support a database version that is older than the
-  // library version. Revisit this if a more sophisticated rule is required.
-  *is_compatible = (db_version == lib_version);
+  // 物理结构为 v7 时，允许 MLMDEnv 标记为 schema 6 或 7 的库。
+  // 这里放行后 is_compatible 为 true，UpgradeMetadataSourceIfOutOfDate 会直接
+  // 返回，跳过自动迁移，库版本标记保持不变。
+  *is_compatible = (db_version == lib_version) ||
+                   (lib_version == 7 && db_version == 6);
   return absl::OkStatus();
 }
 
